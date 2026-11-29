@@ -1,6 +1,6 @@
 # LightSpot for Claude
 
-Audit any website for SEO and AI search visibility from Claude. LightSpot checks 46 criteria that decide whether ChatGPT, Perplexity, Gemini and Google AI Overviews can find, understand and cite a page, then returns a score out of 100 and a prioritized list of fixes.
+Audit any website for SEO and AI search visibility from Claude. LightSpot checks 46 criteria that decide whether ChatGPT, Claude and Gemini can find, understand and cite a page, then returns a score out of 100 and a prioritized list of fixes.
 
 Ask Claude things like:
 
@@ -28,6 +28,7 @@ Ask Claude things like:
 | `list_sites`, `get_site`, `list_site_audits` | Read your LightSpot sites and their audit history |
 | `get_competitors` | Reads the latest competitor analysis of a site (Halo or Zenith plan) |
 | `get_expert_report` | Reads the latest report from LightSpot's experts |
+| `get_action_plan` | Reads a site's action plan: what to fix next, the pages still to fix and the progress of the fixes |
 | `get_editorial_calendar` | Reads a site's editorial calendar |
 | `create_editorial_calendar` | Writes up to 50 planned content slots to a site's calendar. Re-importing a slot with the same `externalId` replaces it |
 

@@ -6,16 +6,28 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   LightSpotError,
+  type ApiActionPlan,
   type ApiAuditFull,
   type ApiCompetitorRun,
   type ApiExpertReport,
+  type AuditLang,
   type LightSpotClient,
 } from "./client.ts";
+
+/** Shared `lang` input of the tools that return audit texts. */
+const auditLang = z
+  .enum(["fr", "en"])
+  .optional()
+  .describe(
+    "Language of the issue labels, fixes and details: pass the language the user is writing in (fr or en). " +
+      "Defaults to English. Findings written by the AI analysis stay in the language of the audited site.",
+  );
 
 /** Noms des outils enregistrés (la parité avec registerLightspotTools est testée). */
 export const LIGHTSPOT_TOOL_NAMES = [
   "audit_and_wait", "run_audit", "get_audit_status", "get_audit", "list_sites", "get_site",
-  "list_site_audits", "get_competitors", "get_expert_report", "get_editorial_calendar", "create_editorial_calendar",
+  "list_site_audits", "get_competitors", "get_expert_report", "get_action_plan", "get_editorial_calendar",
+  "create_editorial_calendar",
 ] as const;
 
 export type ToolsOptions = { mode: "api-key" | "oauth"; auditWaitTimeoutMs: number };
@@ -28,17 +40,18 @@ type ToolResult = {
   isError?: boolean;
 };
 
-function ok(data: unknown): ToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+/** `compact` drops the indentation: about a fifth fewer tokens on large payloads (the action plan). */
+function ok(data: unknown, compact = false): ToolResult {
+  return { content: [{ type: "text", text: compact ? JSON.stringify(data) : JSON.stringify(data, null, 2) }] };
 }
 
 function fail(message: string): ToolResult {
   return { isError: true, content: [{ type: "text", text: message }] };
 }
 
-async function run(fn: () => Promise<unknown>): Promise<ToolResult> {
+async function run(fn: () => Promise<unknown>, { compact = false }: { compact?: boolean } = {}): Promise<ToolResult> {
   try {
-    return ok(await fn());
+    return ok(await fn(), compact);
   } catch (e) {
     if (e instanceof LightSpotError) {
       const retry = e.retryAfter ? ` Retry in ${e.retryAfter}s.` : "";
@@ -66,10 +79,72 @@ function summarize(a: ApiAuditFull) {
       label: i.label,
       severity: i.severity,
       affectedPages: i.affectedPages,
+      // What the audit found on the page (counts, names, URLs): the fix may be
+      // the report's general wording, the specifics live here.
+      detail: i.detail ?? null,
       fix: i.fix ?? null,
     })),
     topKeywords: a.keywords.slice(0, 10),
     shareToken: a.shareToken,
+  };
+}
+
+/** Pages listed per action in the summary (the full plan lists them all). */
+const PLAN_SUMMARY_PAGES = 10;
+
+type PlanSource = ApiActionPlan["actions"][number]["source"];
+
+/** Summary text cap: the full text comes with actionId. */
+const PLAN_SUMMARY_TEXT = 200;
+
+/** Cut a long text at a word boundary, marked with an ellipsis. */
+function clip(text: string | null, max = PLAN_SUMMARY_TEXT): string | null {
+  if (text === null || text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * Trim an action plan into an LLM-friendly summary: every action (or those of
+ * one source), capped page lists, no link or fix prompt — get_action_plan with
+ * actionId returns them for the action being worked on.
+ */
+function summarizeActionPlan(p: ApiActionPlan, source?: PlanSource) {
+  const actions = source ? p.actions.filter((a) => a.source === source) : p.actions;
+  // Pages on the site's own domain are listed as paths (siteUrl gives the origin):
+  // long product URLs would otherwise weigh on the summary.
+  let origin: string | null = null;
+  try { origin = new URL(p.siteUrl).origin; } catch { /* keep absolute URLs */ }
+  const shorten = (page: string) => (origin && page.startsWith(`${origin}/`) ? page.slice(origin.length) : page);
+  return {
+    siteId: p.siteId,
+    siteUrl: p.siteUrl,
+    locale: p.locale,
+    audit: p.audit,
+    progress: p.progress,
+    criteria: p.criteria,
+    validated: p.validated.map((v) => ({ criterionId: v.criterionId, title: v.title, pageCount: v.pages.length })),
+    sources: p.sources,
+    weightedByTraffic: p.weightedByTraffic,
+    hiddenCount: p.hiddenCount,
+    actionCount: actions.length,
+    ...(source ? { totalActionCount: p.actions.length } : {}),
+    actions: actions.map((a) => ({
+      id: a.id,
+      position: a.position,
+      source: a.source,
+      title: a.title,
+      description: clip(a.description),
+      evidence: clip(a.evidence),
+      impact: a.impact,
+      effort: a.effort,
+      regression: a.regression,
+      pageCount: a.pages.length,
+      pages: a.pages.slice(0, PLAN_SUMMARY_PAGES).map(shorten),
+      questions: a.questions,
+      progress: a.progress,
+    })),
   };
 }
 
@@ -110,6 +185,8 @@ function summarizeExpertReport(r: ApiExpertReport) {
     status: r.status,
     id: r.id,
     auditId: r.auditId,
+    // Language the experts wrote the report in (translate it for the user if needed).
+    locale: r.locale,
     completedAt: r.completedAt,
     progress: r.progress,
     experts: r.experts.map((chapter) => ({
@@ -134,6 +211,7 @@ async function pollAudit(
   c: LightSpotClient,
   id: string,
   timeoutMs: number,
+  lang?: AuditLang,
 ): Promise<{ kind: "done"; audit: ApiAuditFull } | { kind: "timeout"; lastStatus: string }> {
   const deadline = Date.now() + timeoutMs;
   let lastStatus = "PENDING";
@@ -143,7 +221,7 @@ async function pollAudit(
       const s = await c.getAuditStatus(id);
       lastStatus = s.status;
       if (s.status === "DONE" || s.status === "FAILED") {
-        return { kind: "done", audit: await c.getAudit(id) };
+        return { kind: "done", audit: await c.getAudit(id, lang) };
       }
     } catch (e) {
       if (e instanceof LightSpotError && e.status === 429) {
@@ -220,15 +298,16 @@ export function registerLightspotTools(
           .string()
           .optional()
           .describe("Attach the audit to one of your sites (optional). When omitted, the audit is attached to your site with the same URL, if there is one."),
+        lang: auditLang,
       },
     },
-    async ({ url, maxPages, siteId }) =>
+    async ({ url, maxPages, siteId, lang }) =>
       run(async () => {
         const c = getClient();
         const created = await c.createAudit({ url, maxPages, siteId: siteId ?? (await siteIdForUrl(c, url)) });
         let res: Awaited<ReturnType<typeof pollAudit>>;
         try {
-          res = await pollAudit(c, created.id, opts.auditWaitTimeoutMs);
+          res = await pollAudit(c, created.id, opts.auditWaitTimeoutMs, lang);
         } catch (e) {
           // Keep the audit id so the user can resume with get_audit_status.
           const hint = `The audit is still running: use get_audit_status with auditId ${created.id}.`;
@@ -295,11 +374,12 @@ export function registerLightspotTools(
       inputSchema: {
         id: z.string().describe("Audit identifier."),
         full: z.boolean().optional().describe("true for the full payload, otherwise a summary."),
+        lang: auditLang,
       },
     },
-    async ({ id, full }) =>
+    async ({ id, full, lang }) =>
       run(async () => {
-        const audit = await getClient().getAudit(id);
+        const audit = await getClient().getAudit(id, lang);
         return full ? audit : summarize(audit);
       }),
   );
@@ -367,7 +447,8 @@ export function registerLightspotTools(
         "prioritized findings, recommended actions with their steps, limitations and ready-to-apply artifacts (JSON-LD, sitemap…). " +
         "Summary by default (findings + actions); full=true adds the rationale of the actions, the limitations, the artifacts and the evidence; expert=… limits the read to a single expert (useful with full=true to read one whole chapter without loading everything). " +
         "auditId targets the analysis of a specific audit, otherwise the site's most recent one. " +
-        'Does NOT trigger an analysis — if none exists, returns status: "NONE"; PENDING/RUNNING = try again later.',
+        'Does NOT trigger an analysis — if none exists, returns status: "NONE"; PENDING/RUNNING = try again later. ' +
+        "The report stays in the language the experts wrote it in (locale): translate it for the user if needed.",
       inputSchema: {
         siteId: z.string().describe("LightSpot site identifier."),
         auditId: z
@@ -388,6 +469,53 @@ export function registerLightspotTools(
         const body = full ? report : summarizeExpertReport(report);
         return hint ? { ...body, message: hint } : body;
       }),
+  );
+
+  server.registerTool(
+    "get_action_plan",
+    {
+      title: "Get a site's action plan",
+      annotations: { title: "Get a site's action plan", readOnlyHint: true, openWorldHint: false },
+      description:
+        "Reads a site's action plan, exactly as the LightSpot \"To do\" page builds it: the open actions of the latest audit with the pages still to fix, " +
+        "the recommendations against competitors and our experts' recommendations, in the app's order (regressions first, then audit and competitor actions by impact and effort, " +
+        "weighted by Search Console traffic when connected, then our experts' recommendations), plus the progress of every check " +
+        "(validated, applied and awaiting verification, modified and to confirm, remaining). " +
+        "A fixed page leaves the plan once LightSpot re-checks it (automatic check without AI, or the next audit), not right after the fix. " +
+        "The summary lists every action with up to 10 pages each (paths on the site's domain) and texts shortened to 200 characters (source=… keeps one kind); actionId=… returns one action in full, " +
+        "with every page, its link in LightSpot and a ready-to-use fix prompt: call it for the action you work on. " +
+        "Read-only: it never starts an audit or an analysis.",
+      inputSchema: {
+        siteId: z.string().describe("LightSpot site identifier."),
+        lang: z
+          .enum(["fr", "en"])
+          .optional()
+          .describe(
+            "Language of the measured checks (titles, fixes, findings): pass the language the user is writing in (fr or en). " +
+              "Defaults to English. Recommendations from our experts and against competitors stay in the language they were written in.",
+          ),
+        source: z
+          .enum(["audit", "competition", "expert"])
+          .optional()
+          .describe("Keep only one kind of action in the summary: audit (measured checks), competition or expert."),
+        actionId: z
+          .string()
+          .optional()
+          .describe("Return only this action, in full (its id from the summary, e.g. audit:G5)."),
+      },
+    },
+    async ({ siteId, lang, source, actionId }) =>
+      run(async () => {
+        const plan = await getClient().getActionPlan(siteId, lang);
+        if (actionId) {
+          const action = plan.actions.find((a) => a.id === actionId);
+          if (!action) {
+            throw new Error(`No action ${actionId} in this site's plan. Call get_action_plan without actionId to list the current actions.`);
+          }
+          return { siteId: plan.siteId, locale: plan.locale, audit: plan.audit, action };
+        }
+        return summarizeActionPlan(plan, source);
+      }, { compact: true }),
   );
 
   server.registerTool(
