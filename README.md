@@ -1,7 +1,5 @@
 # @lightspot/mcp
 
-[![M8ven Score](https://m8ven.ai/badge/mcp/nmarijane-lightspot-mcp-1m6lay)](https://m8ven.ai/mcp/nmarijane-lightspot-mcp-1m6lay?s=readme)
-
 MCP server for [LightSpot.ai](https://lightspot.ai) — run **SEO and AI-visibility audits**, read their results and our experts' reports, and import editorial calendars from any MCP client (Claude Desktop, Claude Code, Cursor, …).
 
 It wraps the LightSpot public API (`/v1`) as MCP tools, so an AI assistant can *"audit this site and tell me why ChatGPT doesn't cite it"* in one step.
@@ -9,7 +7,7 @@ It wraps the LightSpot public API (`/v1`) as MCP tools, so an AI assistant can *
 ## Requirements
 
 - A LightSpot **API key** (`lspai_live_…`) — create one in **LightSpot → Integrations → API keys**. API access is included in the **Eclat**, **Halo** and **Zenith** plans.
-- Node.js ≥ 18 (run on demand via `npx`, nothing to install globally).
+- Node.js ≥ 20 (run on demand via `npx`, nothing to install globally).
 
 ## Setup
 
@@ -40,23 +38,20 @@ Add the server to your MCP client config and set your API key:
 | `LIGHTSPOT_API_KEY` | yes | Your API key (`lspai_live_…`). |
 | `LIGHTSPOT_BASE_URL` | no | Override the API base URL (defaults to `https://lightspot.ai`). For self-hosted/testing only. |
 
-### Claude plugin
-
-The [`plugin/`](plugin) folder is the Claude plugin. It connects Claude to LightSpot's hosted MCP server (`https://mcp.lightspot.ai/mcp`, same tools, OAuth sign-in instead of an API key) and adds an `ai-visibility-audit` skill. See [`plugin/README.md`](plugin/README.md).
-
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
-| `audit_and_wait` | Run an audit on a URL, wait for it to finish, and return a summary (score, top actions, main issues). The one-shot "audit this and tell me what's wrong." An audit of one of your sites is attached to it automatically (or pass `siteId`). |
+| `audit_and_wait` | Run an audit on a URL, wait for it to finish, and return a summary (score, top actions, main issues). The one-shot "audit this and tell me what's wrong." An audit of one of your sites is attached to it automatically (or pass `siteId`). Optional `lang` (`fr` or `en`) for the language of the issue texts. |
 | `run_audit` | Start an audit without waiting (returns the audit id). Attached to your matching site the same way. |
 | `get_audit_status` | Lightweight status of an audit (`PENDING`/`RUNNING`/`DONE`/`FAILED` + progress 0–1). |
-| `get_audit` | Audit results — a trimmed summary by default, or the full payload with `full: true`. |
+| `get_audit` | Audit results — a trimmed summary by default, or the full payload with `full: true`. Optional `lang` (`fr` or `en`) returns issue labels and fixes in that language and translates the findings of code-based checks; findings written by the AI analysis stay in the site's language. |
 | `list_sites` | List the sites in your team (with their latest score). |
 | `get_site` | A site's metadata and recent audits. |
 | `list_site_audits` | A site's paginated audit history. |
 | `get_competitors` | Get a site's latest competitor analysis (detected competitors, tiers, citations, recommendations). Read-only — does not trigger a new analysis. Requires the Halo or Zenith plan. |
 | `get_expert_report` | Read the latest report from our 8 experts (technical SEO, content, AI visibility, structured data, sitemaps, performance, visual, brand authority) for a site or a given audit: prioritized findings, recommended actions with steps, limitations and ready-to-apply artifacts. Summary by default, `full: true` for everything, `expert` to read one chapter. Read-only — does not trigger an analysis. |
+| `get_action_plan` | Read a site's action plan, as the LightSpot To do page builds it: the open actions of the latest audit with the pages still to fix, our experts' and competitor recommendations in priority order, and the progress of the fixes. Summary by default (every action, up to 10 pages each; `source` keeps one kind); `actionId` returns one action in full (every page, its link and a ready-to-use fix prompt); optional `lang` (`fr` or `en`). Read-only. |
 | `get_editorial_calendar` | Read a site's calendar over an ISO date range, including imported slots and content already preparing, scheduled, or published. |
 | `create_editorial_calendar` | Import or update up to 50 dated editorial slots. Idempotent with `externalId`; it does not generate or publish content. |
 
@@ -67,6 +62,7 @@ The [`plugin/`](plugin) folder is the Claude plugin. It connects Claude to Light
 - "Get the full results for audit `<id>` and group the issues by severity."
 - "What competitors were detected for my site `<siteId>`, and what should I do about them?"
 - "Read the experts' report for my site `<siteId>` and fix what the structured-data expert recommends in my codebase."
+- "Show me the action plan for my site `<siteId>`, then fix the first action in my codebase."
 - "Create a four-week editorial calendar for my site `<siteId>` with two LinkedIn posts and one educational X thread per week, then import it into LightSpot."
 - "Show me everything planned or published for site `<siteId>` between 2026-08-01T00:00:00+02:00 and 2026-09-01T00:00:00+02:00."
 

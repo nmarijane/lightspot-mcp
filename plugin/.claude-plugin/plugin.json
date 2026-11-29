@@ -1,8 +1,8 @@
 {
   "name": "lightspot",
   "displayName": "LightSpot",
-  "version": "0.7.0",
-  "description": "Audit any website for SEO and AI search visibility (ChatGPT, Perplexity, Gemini, Google AI Overviews), then read the prioritized fixes, the experts' report and the competitors AI assistants cite instead.",
+  "version": "0.8.1",
+  "description": "Audit any website for SEO and AI search visibility (ChatGPT, Claude, Gemini), then read the prioritized fixes, the experts' report and the competitors AI assistants cite instead.",
   "author": {
     "name": "LightSpot",
     "email": "contact@lightspot.ai",
@@ -11,7 +11,15 @@
   "homepage": "https://lightspot.ai/en/docs/api",
   "repository": "https://github.com/nmarijane/lightspot-mcp",
   "license": "MIT",
-  "keywords": ["seo", "ai-visibility", "geo", "website-audit", "chatgpt", "perplexity", "gemini"],
+  "keywords": [
+    "seo",
+    "ai-visibility",
+    "geo",
+    "website-audit",
+    "chatgpt",
+    "claude",
+    "gemini"
+  ],
   "icon": "./icon.png",
   "documentationUrl": "https://lightspot.ai/en/docs/api",
   "supportUrl": "https://lightspot.ai/en/support",

@@ -58,6 +58,55 @@ export type AuditCreated = {
 
 export type AuditStatusResp = { id: string; status: string; progress: number };
 
+/** Correction progress, for the whole site or for one check. */
+export type ApiCorrectionCounts = {
+  confirmed: number;
+  remaining: number;
+  pending: number;
+  changed: number;
+  unchecked: number;
+  total: number;
+};
+
+export type ApiActionPlanAction = {
+  id: string;
+  source: "audit" | "competition" | "expert";
+  rubric: string;
+  title: string;
+  description: string;
+  evidence: string | null;
+  impact: "HIGH" | "MEDIUM" | "LOW";
+  effort: "HIGH" | "MEDIUM" | "LOW";
+  position: number;
+  pages: string[];
+  questions: string[];
+  regression: boolean;
+  regressionPages: string[];
+  progress: ApiCorrectionCounts | null;
+  url: string;
+  prompt: string;
+};
+
+export type ApiActionPlan = {
+  siteId: string;
+  siteUrl: string;
+  locale: "fr" | "en";
+  audit: { id: string; date: string; pagesAudited: number; score: number | null } | null;
+  progress: ApiCorrectionCounts & { percent: number | null; auditAt: string | null; probedAt: string | null };
+  validated: { criterionId: string; title: string; pages: string[] }[];
+  criteria: (ApiCorrectionCounts & { criterionId: string; title: string })[];
+  sources: {
+    competition: { state: string; stale: boolean; date: string | null; count: number };
+    experts: { state: string; count: number; date: string | null };
+  };
+  weightedByTraffic: boolean;
+  hiddenCount: number;
+  actions: ApiActionPlanAction[];
+};
+
+/** Language of the criterion texts returned by GET /v1/audits/:id. */
+export type AuditLang = "fr" | "en";
+
 export type ApiAuditFull = {
   id: string;
   status: string;
@@ -323,9 +372,9 @@ export class LightSpotClient {
     return this.request("GET", `/v1/audits/${encodeURIComponent(id)}/status`);
   }
 
-  // GET /v1/audits/:id
-  getAudit(id: string): Promise<ApiAuditFull> {
-    return this.request("GET", `/v1/audits/${encodeURIComponent(id)}`);
+  // GET /v1/audits/:id[?lang=fr|en]
+  getAudit(id: string, lang?: AuditLang): Promise<ApiAuditFull> {
+    return this.request("GET", `/v1/audits/${encodeURIComponent(id)}${this.qs({ lang })}`);
   }
 
   // GET /v1/sites
@@ -357,6 +406,11 @@ export class LightSpotClient {
     params: { auditId?: string; expert?: string } = {},
   ): Promise<ApiExpertReport> {
     return this.request("GET", `/v1/sites/${encodeURIComponent(id)}/experts${this.qs(params)}`);
+  }
+
+  // GET /v1/sites/:id/action-plan[?lang=fr|en]
+  getActionPlan(id: string, lang?: AuditLang): Promise<ApiActionPlan> {
+    return this.request("GET", `/v1/sites/${encodeURIComponent(id)}/action-plan${this.qs({ lang })}`);
   }
 
   // GET /v1/sites/:id/editorial-calendar

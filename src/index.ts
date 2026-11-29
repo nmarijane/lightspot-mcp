@@ -25,7 +25,7 @@ const BASE_URL = process.env.LIGHTSPOT_BASE_URL;
 
 const client = API_KEY ? new LightSpotClient(API_KEY, BASE_URL, "api-key") : null;
 
-const server = new McpServer({ name: "lightspot", version: "0.7.0" });
+const server = new McpServer({ name: "lightspot", version: "0.8.1" });
 registerLightspotTools(
   server,
   () => {
