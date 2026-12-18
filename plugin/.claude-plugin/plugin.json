@@ -1,8 +1,8 @@
 {
   "name": "lightspot",
   "displayName": "LightSpot",
-  "version": "0.8.1",
-  "description": "Audit any website for SEO and AI search visibility (ChatGPT, Claude, Gemini), then read the prioritized fixes, the experts' report and the competitors AI assistants cite instead.",
+  "version": "0.9.0",
+  "description": "Audit any website for SEO and AI search visibility (ChatGPT, Claude, Gemini), then read the prioritized fixes, the experts' report and the competitors AI assistants cite instead, and manage the questions LightSpot tracks.",
   "author": {
     "name": "LightSpot",
     "email": "contact@lightspot.ai",

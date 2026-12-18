@@ -50,6 +50,9 @@ Add the server to your MCP client config and set your API key:
 | `get_site` | A site's metadata and recent audits. |
 | `list_site_audits` | A site's paginated audit history. |
 | `get_competitors` | Get a site's latest competitor analysis (detected competitors, tiers, citations, recommendations). Read-only — does not trigger a new analysis. Requires the Halo or Zenith plan. |
+| `run_competitor_analysis` | Start a new competitor analysis for a site and return its run id at once; read the result later with `get_competitors`. Returns the running analysis instead of starting another. Requires the Halo or Zenith plan; counts toward your workspace's monthly analysis quota, with a waiting period between two analyses of the same site. |
+| `get_questions` | List the questions LightSpot asks AI assistants for a site, with the latest result for each (cited and by which assistants, not cited, or pending) and the market's question cap. Optional `market` for a secondary market. Read-only. |
+| `update_questions` | Add, remove or reword tracked questions in one call (`add`, `remove`, `replace: [{ from, to }]`), without resending the whole list. Matching ignores case and extra spaces; already tracked or missing questions are skipped and reported, so replaying the call is safe. New or reworded questions show results after the next visibility check. |
 | `get_expert_report` | Read the latest report from our 8 experts (technical SEO, content, AI visibility, structured data, sitemaps, performance, visual, brand authority) for a site or a given audit: prioritized findings, recommended actions with steps, limitations and ready-to-apply artifacts. Summary by default, `full: true` for everything, `expert` to read one chapter. Read-only — does not trigger an analysis. |
 | `get_action_plan` | Read a site's action plan, as the LightSpot To do page builds it: the open actions of the latest audit with the pages still to fix, our experts' and competitor recommendations in priority order, and the progress of the fixes. Summary by default (every action, up to 10 pages each; `source` keeps one kind); `actionId` returns one action in full (every page, its link and a ready-to-use fix prompt); optional `lang` (`fr` or `en`). Read-only. |
 | `get_editorial_calendar` | Read a site's calendar over an ISO date range, including imported slots and content already preparing, scheduled, or published. |
@@ -60,6 +63,7 @@ Add the server to your MCP client config and set your API key:
 - "Audit https://example.com and give me the top 3 things to fix for AI visibility."
 - "List my LightSpot sites and which one has the lowest score."
 - "Get the full results for audit `<id>` and group the issues by severity."
+- "Which of my tracked questions don't cite my site yet? Replace the two weakest with questions about pricing."
 - "What competitors were detected for my site `<siteId>`, and what should I do about them?"
 - "Read the experts' report for my site `<siteId>` and fix what the structured-data expert recommends in my codebase."
 - "Show me the action plan for my site `<siteId>`, then fix the first action in my codebase."
