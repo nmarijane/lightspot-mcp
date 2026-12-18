@@ -27,6 +27,9 @@ Ask Claude things like:
 | `get_audit_status`, `get_audit` | Read an audit's progress and results |
 | `list_sites`, `get_site`, `list_site_audits` | Read your LightSpot sites and their audit history |
 | `get_competitors` | Reads the latest competitor analysis of a site (Halo or Zenith plan) |
+| `run_competitor_analysis` | Starts a new competitor analysis of a site (Halo or Zenith plan). Uses one analysis from your monthly quota |
+| `get_questions` | Reads the questions LightSpot asks AI assistants for a site, with the latest result for each (Eclat, Halo or Zenith plan) |
+| `update_questions` | Adds, removes or rewords a site's tracked questions. A real change restarts the share-of-voice figures until the next check |
 | `get_expert_report` | Reads the latest report from LightSpot's experts |
 | `get_action_plan` | Reads a site's action plan: what to fix next, the pages still to fix and the progress of the fixes |
 | `get_editorial_calendar` | Reads a site's editorial calendar |

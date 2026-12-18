@@ -10,6 +10,8 @@ import {
   type ApiAuditFull,
   type ApiCompetitorRun,
   type ApiExpertReport,
+  type ApiQuestionEdit,
+  type ApiQuestions,
   type AuditLang,
   type LightSpotClient,
 } from "./client.ts";
@@ -27,7 +29,7 @@ const auditLang = z
 export const LIGHTSPOT_TOOL_NAMES = [
   "audit_and_wait", "run_audit", "get_audit_status", "get_audit", "list_sites", "get_site",
   "list_site_audits", "get_competitors", "get_expert_report", "get_action_plan", "get_editorial_calendar",
-  "create_editorial_calendar",
+  "create_editorial_calendar", "get_questions", "update_questions", "run_competitor_analysis",
 ] as const;
 
 export type ToolsOptions = { mode: "api-key" | "oauth"; auditWaitTimeoutMs: number };
@@ -150,12 +152,70 @@ function summarizeActionPlan(p: ApiActionPlan, source?: PlanSource) {
 
 /** Trim a competitor run into an LLM-friendly summary. */
 function summarizeCompetitors(r: ApiCompetitorRun) {
+  // While a newer analysis runs (or after it failed), show the previous results.
+  const shown = r.status !== "DONE" && r.lastCompleted ? r.lastCompleted : r;
+  const note =
+    shown === r
+      ? undefined
+      : r.status === "FAILED"
+        ? `The latest analysis failed; these are the results of the previous one (${shown.completedAt}).`
+        : `A new analysis is ${r.status.toLowerCase()}; these are the results of the previous one (${shown.completedAt}).`;
   return {
     status: r.status,
     runId: r.runId,
-    completedAt: r.completedAt,
-    competitors: r.competitors, // already sorted by descending citationCount by the API
-    topActions: r.recommendations?.actions.slice(0, 5) ?? [],
+    completedAt: shown.completedAt,
+    competitors: shown.competitors, // already sorted by descending citationCount by the API
+    topActions: shown.recommendations?.actions.slice(0, 5) ?? [],
+    ...(note ? { note } : {}),
+  };
+}
+
+/** Shared `market` input of the question tools. */
+const questionMarket = z
+  .string()
+  .min(1)
+  .max(20)
+  .optional()
+  .describe('Market key, as listed by get_questions: "primary" (default) or a secondary market such as "be".');
+
+/** Trim the tracked questions into an LLM-friendly view. */
+function summarizeQuestions(q: ApiQuestions) {
+  const notes: string[] = [];
+  if (q.version === null) {
+    notes.push(
+      "No tracked questions yet for this market: LightSpot generates them at the site's first visibility check (on Halo and Zenith, the first competitor analysis also generates them for the primary market). " +
+        "They can be changed with update_questions after that.",
+    );
+  } else if (q.summary.pending > 0) {
+    notes.push(
+      "Pending questions have no valid result yet (added or reworded since the last check, or no assistant answered): they are measured at the next visibility check.",
+    );
+  }
+  return {
+    market: q.market,
+    otherMarkets: q.markets.filter((m) => m.key !== q.market.key).map((m) => m.key),
+    cap: q.cap,
+    lastCheckedAt: q.lastCheckedAt,
+    summary: q.summary,
+    questions: q.questions.map(({ text, status, citedBy }) => ({ text, status, citedBy })),
+    ...(notes.length ? { notes } : {}),
+  };
+}
+
+function summarizeQuestionEdit(e: ApiQuestionEdit) {
+  return {
+    changed: e.changed,
+    market: e.market,
+    total: e.total,
+    cap: e.cap,
+    added: e.added,
+    removed: e.removed,
+    replaced: e.replaced,
+    skipped: e.skipped,
+    questions: e.questions.map((q) => q.text),
+    ...(e.changed
+      ? { note: "New or reworded questions show results after the next visibility check; until then the share-of-voice figures restart from zero." }
+      : {}),
   };
 }
 
@@ -431,7 +491,7 @@ export function registerLightspotTools(
       annotations: { title: "Get a site's competitor analysis", readOnlyHint: true, openWorldHint: false },
       description:
         "Fetches a site's latest existing competitor analysis (detected competitors, tiers, citations, recommendations). Requires the Halo or Zenith plan. " +
-        'Does NOT trigger a new analysis — if none has been started from the app yet, returns status: "NONE".',
+        'Does NOT trigger a new analysis — if none has been started yet, returns status: "NONE"; use run_competitor_analysis to start one.',
       inputSchema: { siteId: z.string().describe("Site identifier.") },
     },
     async ({ siteId }) => run(async () => summarizeCompetitors(await getClient().getCompetitors(siteId))),
@@ -582,5 +642,85 @@ export function registerLightspotTools(
       },
     },
     async ({ siteId, items }) => run(() => getClient().createEditorialCalendar(siteId, items)),
+  );
+
+  server.registerTool(
+    "get_questions",
+    {
+      title: "Get a site's tracked questions",
+      annotations: { title: "Get a site's tracked questions", readOnlyHint: true, openWorldHint: false },
+      description:
+        "Lists the questions LightSpot asks AI assistants (ChatGPT, Claude, Gemini, Google AI Overviews, Perplexity) to check whether they cite one of your sites, " +
+        "with the latest result for each: cited (and by which assistants), not cited, or pending. " +
+        "Also returns the market's question cap and the site's other markets. Requires the Eclat, Halo or Zenith plan. " +
+        "Read-only: never starts a new check.",
+      inputSchema: {
+        siteId: z.string().describe("Site identifier."),
+        market: questionMarket,
+      },
+    },
+    async ({ siteId, market }) => run(async () => summarizeQuestions(await getClient().getQuestions(siteId, market)), { compact: true }),
+  );
+
+  server.registerTool(
+    "update_questions",
+    {
+      title: "Add, remove or reword tracked questions",
+      annotations: { title: "Add, remove or reword tracked questions", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description:
+        "Changes the questions LightSpot tracks for one of your sites, in one call: name only the questions to add, remove or reword, never the whole list. " +
+        "Matching ignores case and extra spaces. A question already tracked (add) or not found (remove, replace) is skipped and reported, so replaying the call is safe. " +
+        "A question both removed and added, or reworded twice, in the same call is skipped as conflicting_edit and left as it was. " +
+        "Each question is 10 to 200 characters; a market keeps at least one question and at most its cap (see get_questions). " +
+        "Removals apply first, so you can swap a question when the list is full. " +
+        "Changing the list restarts the share-of-voice figures: new or reworded questions show results after the next visibility check. " +
+        "Questions can be changed once LightSpot has generated them at the site's first visibility check (on Halo and Zenith, the first competitor analysis also generates them for the primary market). " +
+        "Requires the Eclat, Halo or Zenith plan. Call get_questions first to get the exact texts.",
+      inputSchema: {
+        siteId: z.string().describe("Site identifier."),
+        market: questionMarket,
+        add: z
+          .array(z.string().trim().min(10).max(200))
+          .max(50)
+          .optional()
+          .describe("Questions to start tracking, phrased the way a customer would ask an AI assistant."),
+        remove: z.array(z.string().min(1).max(500)).max(50).optional().describe("Tracked questions to stop tracking."),
+        replace: z
+          .array(
+            z.object({
+              from: z.string().min(1).max(500).describe("Tracked question to reword."),
+              to: z.string().trim().min(10).max(200).describe("New wording."),
+            }),
+          )
+          .max(50)
+          .optional()
+          .describe("Questions to reword. A reworded question loses its past results."),
+      },
+    },
+    async ({ siteId, market, add, remove, replace }) =>
+      run(async () => summarizeQuestionEdit(await getClient().updateQuestions(siteId, { add, remove, replace }, market)), { compact: true }),
+  );
+
+  server.registerTool(
+    "run_competitor_analysis",
+    {
+      title: "Start a competitor analysis",
+      annotations: { title: "Start a competitor analysis", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      description:
+        "Starts a new competitor analysis for one of your sites: LightSpot asks AI assistants the site's questions, measures which other sites they cite and suggests what to do. " +
+        "Runs in the background and returns at once; read the result later with get_competitors. If an analysis is already running for the site, returns it instead of starting another. " +
+        "Requires the Halo or Zenith plan, counts against your workspace's monthly analysis quota, and a site can be analysed again only after a waiting period (the error gives the next available time).",
+      inputSchema: { siteId: z.string().describe("Site identifier.") },
+    },
+    async ({ siteId }) =>
+      run(async () => {
+        const r = await getClient().runCompetitorAnalysis(siteId);
+        return {
+          ...r,
+          next:
+            "The analysis runs in the background. get_competitors keeps showing the previous results, with status PENDING or RUNNING, " +
+            "until the new analysis ends with DONE or FAILED. Do not poll in a loop: check back later.",
+        };
+      }),
   );
 }

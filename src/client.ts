@@ -155,6 +155,49 @@ export type ApiCompetitorRun = {
   completedAt: string | null;
   competitors: ApiCompetitor[];
   recommendations: { actions: ApiRecommendationAction[] } | null;
+  /** Only when the latest run is not DONE: the latest finished analysis, or null. */
+  lastCompleted?: ApiCompetitorRun | null;
+};
+
+/** POST /v1/sites/:id/competitors */
+export type ApiCompetitorRunStarted = { runId: string; status: string; alreadyRunning: boolean };
+
+export type ApiAiEngine = "chatgpt" | "claude" | "gemini" | "google_ai_overviews" | "perplexity";
+
+export type ApiQuestionMarket = { key: string; country: string; language: string; isPrimary: boolean };
+
+/** GET /v1/sites/:id/questions */
+export type ApiQuestions = {
+  siteId: string;
+  market: ApiQuestionMarket;
+  markets: ApiQuestionMarket[];
+  cap: number;
+  version: number | null;
+  source: "auto" | "edited" | null;
+  lastCheckedAt: string | null;
+  summary: { total: number; measured: number; cited: number; notCited: number; pending: number };
+  questions: { text: string; theme: string; status: "cited" | "not_cited" | "pending"; citedBy: ApiAiEngine[] }[];
+};
+
+export type QuestionEditInput = {
+  add?: string[];
+  remove?: string[];
+  replace?: { from: string; to: string }[];
+};
+
+/** PATCH /v1/sites/:id/questions */
+export type ApiQuestionEdit = {
+  siteId: string;
+  market: string;
+  changed: boolean;
+  version: number;
+  cap: number;
+  total: number;
+  added: string[];
+  removed: string[];
+  replaced: { from: string; to: string }[];
+  skipped: { text: string; reason: "already_tracked" | "not_found" | "conflicting_edit" }[];
+  questions: { text: string; theme: string }[];
 };
 
 export type ApiExpertReportStatus =
@@ -398,6 +441,21 @@ export class LightSpotClient {
   // GET /v1/sites/:id/competitors
   getCompetitors(id: string): Promise<ApiCompetitorRun> {
     return this.request("GET", `/v1/sites/${encodeURIComponent(id)}/competitors`);
+  }
+
+  // POST /v1/sites/:id/competitors
+  runCompetitorAnalysis(id: string): Promise<ApiCompetitorRunStarted> {
+    return this.request("POST", `/v1/sites/${encodeURIComponent(id)}/competitors`);
+  }
+
+  // GET /v1/sites/:id/questions[?market=]
+  getQuestions(id: string, market?: string): Promise<ApiQuestions> {
+    return this.request("GET", `/v1/sites/${encodeURIComponent(id)}/questions${this.qs({ market })}`);
+  }
+
+  // PATCH /v1/sites/:id/questions[?market=]
+  updateQuestions(id: string, edit: QuestionEditInput, market?: string): Promise<ApiQuestionEdit> {
+    return this.request("PATCH", `/v1/sites/${encodeURIComponent(id)}/questions${this.qs({ market })}`, edit);
   }
 
   // GET /v1/sites/:id/experts
